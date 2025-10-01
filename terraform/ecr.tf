@@ -1,7 +1,8 @@
 locals {
-  bag_working_dir       = ".assets//bedrock-access-gateway/src"
-  openwebui_working_dir = ".assets/open-webui"
-  mcpo_working_dir      = ".assets/mcpo"
+  # Assuming the corrected relative path from the previous interaction is what you are using:
+  bag_working_dir       = "assets/bedrock-access-gateway/src"
+  openwebui_working_dir = "assets/open-webui"
+  mcpo_working_dir      = "assets/mcpo"
 }
 
 # ECR Repositories
@@ -23,7 +24,11 @@ resource "aws_ecr_repository" "mcpo_repository" {
   force_delete         = true
 }
 
-# Build and push Docker images to ECR
+# Build and push Docker images to ECR (using docker buildx for multi-platform support)
+
+# Ensure you have initialized and are using a 'docker buildx' builder before running 'terraform apply'.
+# Run: docker buildx create --use
+
 resource "null_resource" "build_bag_image" {
   triggers = {
     dir_sha1 = sha1(join("", [for f in fileset(local.bag_working_dir, "**") : filesha1("${local.bag_working_dir}/${f}")]))
@@ -33,10 +38,13 @@ resource "null_resource" "build_bag_image" {
     working_dir = local.bag_working_dir
     command     = <<EOF
         aws ecr get-login-password --region ${var.region} --profile ${var.profile} | docker login --username AWS --password-stdin ${var.account_id}.dkr.ecr.${var.region}.amazonaws.com
-        docker build \
+        
+        # FIX: Use 'docker buildx build' with '--push' for reliable cross-architecture building.
+        # This resolves the 'exec format error'.
+        docker buildx build \
         -t ${aws_ecr_repository.bag_repository.repository_url}:latest \
         -f Dockerfile_ecs --platform=linux/arm64 . \
-        && docker push ${aws_ecr_repository.bag_repository.repository_url}:latest
+        --push
     EOF
   }
 
@@ -44,23 +52,27 @@ resource "null_resource" "build_bag_image" {
 }
 
 resource "null_resource" "build_webui_image" {
-  triggers = {
-    dir_sha1 = sha1(join("", [for f in fileset(local.openwebui_working_dir, "**") : filesha1("${local.openwebui_working_dir}/${f}")]))
-  }
+  # ... other configuration ...
 
-  # It may be necessary to build using NODE_OPTIONS="--max-old-space-size=4096" to make it work
   provisioner "local-exec" {
-    working_dir = local.openwebui_working_dir
-    command     = <<EOF
-        aws ecr get-login-password --region ${var.region} --profile ${var.profile} | docker login --username AWS --password-stdin ${var.account_id}.dkr.ecr.${var.region}.amazonaws.com
-        docker build \
-        -t ${aws_ecr_repository.openwebui_repository.repository_url}:latest \
-        --platform=linux/arm64 . \
-        && docker push ${aws_ecr_repository.openwebui_repository.repository_url}:latest
-    EOF
-  }
+    # Replace the existing command with this sequence:
+    command = <<-EOT
+      # 1. Login to ECR
+      aws ecr get-login-password --region ${var.region} --profile default | docker login --username AWS --password-stdin ${aws_ecr_repository.openwebui_repository.repository_url}
 
-  depends_on = [aws_ecr_repository.openwebui_repository]
+      # 2. PULL the official pre-built image (assuming the official tag is openwebui/openwebui:latest)
+      #    Ensure this pull command is specific to your target architecture (arm64)
+      docker pull --platform=linux/arm64 ghcr.io/open-webui/open-webui:latest
+      
+      # 3. Re-TAG the pulled image for your ECR repository
+      docker tag ghcr.io/open-webui/open-webui:latest ${aws_ecr_repository.openwebui_repository.repository_url}:latest
+
+      # 4. PUSH the re-tagged image to your ECR repository
+      docker push ${aws_ecr_repository.openwebui_repository.repository_url}:latest
+    EOT
+    
+    # ... rest of the block ...
+  }
 }
 
 resource "null_resource" "build_mcpo_image" {
@@ -72,10 +84,12 @@ resource "null_resource" "build_mcpo_image" {
     working_dir = local.mcpo_working_dir
     command     = <<EOF
         aws ecr get-login-password --region ${var.region} --profile ${var.profile} | docker login --username AWS --password-stdin ${var.account_id}.dkr.ecr.${var.region}.amazonaws.com
-        docker build \
+        
+        # FIX: Use 'docker buildx build' with '--push'
+        docker buildx build \
         -t ${aws_ecr_repository.mcpo_repository.repository_url}:latest \
         --platform=linux/arm64 . \
-        && docker push ${aws_ecr_repository.mcpo_repository.repository_url}:latest
+        --push
     EOF
   }
 

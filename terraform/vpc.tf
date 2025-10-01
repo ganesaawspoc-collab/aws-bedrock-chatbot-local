@@ -3,9 +3,6 @@ locals {
   availability_zones = data.aws_availability_zones.az.names
 }
 
-# Availability Zones
-data "aws_availability_zones" "az" {}
-
 # VPC
 resource "aws_vpc" "default" {
   cidr_block           = local.vpc_cidr

@@ -1,4 +1,3 @@
-.terraform
 .terraform.lock.hcl
 *.tfstate
 *.tfstate.*
@@ -8,3 +7,26 @@ bedrock-access-gateway
 bedrock-access-gateway/*
 open-webui
 open-webui/*
+
+.env
+.env.*
+
+/terraform/terraform.tfvars
+
+.terraform/
+
+terraform.tfstate
+terraform.tfstate.backup
+
+# Crash log files
+crash.log
+crash.*.log
+
+# Shell script logs
+*.log
+/terraform/*.log
+
+# Temporary files created by text editors or tools
+*~
+*.swp
+.DS_Store

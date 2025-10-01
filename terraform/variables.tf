@@ -6,7 +6,13 @@ variable "account_id" {
 variable "region" {
   description = "AWS Region"
   type        = string
-  default     = "eu-west-1"
+  default     = "ap-southeast-2"
+}
+
+variable "project_name" {
+  description = "A unique identifier for the project."
+  type        = string
+  default     = "webui-bedrock"
 }
 
 variable "profile" {
