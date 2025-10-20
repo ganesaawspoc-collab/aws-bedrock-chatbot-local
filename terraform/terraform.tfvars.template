@@ -1,5 +1,17 @@
-# ./terraform/terraform.tfvars.template
+# --- AWS Credentials and Project Details ---
 project_name = "{{PROJECT_NAME}}"
 region       = "{{REGION}}"
 account_id   = "{{ACCOUNT_ID}}"
 profile      = "{{PROFILE}}"
+
+# --- CloudFront/WAF Configuration ---
+domain_name    = "{{DOMAIN_NAME}}"
+subdomain_name = "{{SUBDOMAIN_NAME}}" 
+
+# --- Cognito & SAML SSO Configuration ---
+# NOTE: This variable is initially empty and populated by saml_automation.sh
+saml_idp_metadata_url = "{{SAML_IDP_METADATA_URL}}"
+
+# --- Automation Credentials ---
+google_admin_user       = "{{GOOGLE_ADMIN_USER}}"
+secret_manager_name = "{{AWS_SECRET_NAME_GOOGLE_PASSWORD}}"

@@ -5,7 +5,7 @@ resource "aws_security_group" "_" {
   name        = var.name
   vpc_id      = var.vpc_id
   description = "Managed by Terraform"
-
+  
   # --- EGRESS Rules (CIDR-based) ---
   dynamic "egress" {
     for_each = var.cidr_egresses
@@ -20,7 +20,8 @@ resource "aws_security_group" "_" {
 
 # --- INGRESS Rules (CIDR-based) ---
 resource "aws_security_group_rule" "cidr_ingresses" {
-  for_each = { for i, rule in var.cidr_ingresses : i => rule }
+  for_each = local.cidr_ingresses_map
+  
   type              = "ingress"
   from_port         = each.value.port
   to_port           = each.value.port
@@ -31,30 +32,36 @@ resource "aws_security_group_rule" "cidr_ingresses" {
 
 # --- INGRESS Rules (Security Group ID-based - NO "self") ---
 resource "aws_security_group_rule" "sg_ingresses" {
-  # This block assumes the input is a map with static keys, which fixes the core dependency error
-  for_each = {
-    for k, rule in var.security_group_ingresses : tostring(k) => rule
-    if !contains(rule.security_groups, "self")
-  }
+  for_each = local.sg_ingresses_map
+  
   type                     = "ingress"
   from_port                = each.value.port
   to_port                  = each.value.port
   protocol                 = each.value.protocol
   security_group_id        = aws_security_group._.id
-  source_security_group_id = each.value.security_groups[0]
+  source_security_group_id = each.value.security_group_id
 }
 
 # --- INGRESS Rules (Self-Referencing - USES "self = true") ---
 resource "aws_security_group_rule" "self_ingresses" {
-  # This block assumes the input is a map with static keys
-  for_each = {
-    for k, rule in var.security_group_ingresses : tostring(k) => rule
-    if contains(rule.security_groups, "self")
-  }
+  for_each = local.self_ingresses_map
+  
   type              = "ingress"
   from_port         = each.value.port
   to_port           = each.value.port
   protocol          = each.value.protocol
   security_group_id = aws_security_group._.id
   self              = true
+}
+
+# --- EGRESS Rules (Security Group ID-based) ---
+resource "aws_security_group_rule" "sg_egresses" {
+  for_each = local.sg_egresses_map
+  
+  type                     = "egress"
+  from_port                = each.value.port
+  to_port                  = each.value.port
+  protocol                 = each.value.protocol
+  security_group_id        = aws_security_group._.id
+  source_security_group_id = each.value.security_group_id
 }

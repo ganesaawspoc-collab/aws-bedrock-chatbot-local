@@ -1,124 +1,175 @@
+# New data block, conditionally fetching AZs only if we are creating a VPC
+data "aws_availability_zones" "az" {
+  count = var.create_vpc ? 1 : 0
+  state = "available"
+}
+
 locals {
-  vpc_cidr           = "192.168.0.0/16"
-  availability_zones = data.aws_availability_zones.az.names
+  # Use the data source only when it's available (count > 0)
+  availability_zones = var.create_vpc ? data.aws_availability_zones.az[0].names : []
+  # vpc_cidr           = "192.168.0.0/16"
 }
 
 # VPC
 resource "aws_vpc" "default" {
+  count = var.create_vpc ? 1 : 0
+
   cidr_block           = local.vpc_cidr
   enable_dns_support   = true
   enable_dns_hostnames = true
+  tags = {
+    Name = "${var.project_name}-vpc"
+  }
 }
 
 # Default Security Group
 resource "aws_default_security_group" "default_sg" {
-  vpc_id = aws_vpc.default.id
+  count  = var.create_vpc ? 1 : 0
+  vpc_id = aws_vpc.default[0].id
+  # ADDED: Tagging for project name
+  tags = {
+    Name = "${var.project_name}-default-sg"
+  }
 }
 
-# Subnets
+# Subnets (Three types)
 resource "aws_subnet" "public_subnets" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
-  vpc_id                  = aws_vpc.default.id
+  vpc_id                  = aws_vpc.default[0].id
   cidr_block              = cidrsubnet(local.vpc_cidr, 4, count.index)
   availability_zone       = local.availability_zones[count.index]
   map_public_ip_on_launch = true
   tags = {
-    Name = "public-subnet-${local.availability_zones[count.index]}",
+    Name = "${var.project_name}-public-subnet-${local.availability_zones[count.index]}",
     Type = "Public"
   }
 }
 
 resource "aws_subnet" "webui_private_subnets" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
-  vpc_id            = aws_vpc.default.id
-  cidr_block        = cidrsubnet(local.vpc_cidr, 4, count.index + length(local.availability_zones)) # Calculate subnet CIDR (add an offset because of public subnets)
+  vpc_id            = aws_vpc.default[0].id
+  cidr_block        = cidrsubnet(local.vpc_cidr, 4, count.index + length(local.availability_zones))
   availability_zone = local.availability_zones[count.index]
   tags = {
-    Name = "webui-private-subnet-${local.availability_zones[count.index]}",
+    Name = "${var.project_name}-webui-private-subnet-${local.availability_zones[count.index]}",
     Type = "Private"
   }
 }
 
 resource "aws_subnet" "module_private_subnets" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
-  vpc_id            = aws_vpc.default.id
-  cidr_block        = cidrsubnet(local.vpc_cidr, 4, count.index + 2 * length(local.availability_zones)) # Calculate subnet CIDR (add an offset because of public subnets)
+  vpc_id            = aws_vpc.default[0].id
+  cidr_block        = cidrsubnet(local.vpc_cidr, 4, count.index + 2 * length(local.availability_zones))
   availability_zone = local.availability_zones[count.index]
   tags = {
-    Name = "module-private-subnet-${local.availability_zones[count.index]}",
+    Name = "${var.project_name}-module-private-subnet-${local.availability_zones[count.index]}",
     Type = "Private"
   }
 }
 
 # Internet Gateway
 resource "aws_internet_gateway" "igw" {
-  vpc_id = aws_vpc.default.id
+  count = var.create_vpc ? 1 : 0
+  vpc_id = aws_vpc.default[0].id
+  # FIX: Added tags to rename the Internet Gateway to webui-bedrock-igw
+  tags = {
+    Name = "${var.project_name}-igw"
+  }
 }
 
 resource "aws_route_table" "public_route_table" {
-  vpc_id = aws_vpc.default.id
+  count = var.create_vpc ? 1 : 0
+  vpc_id = aws_vpc.default[0].id
   tags = {
-    Name = "rt-public"
+    Name = "${var.project_name}-rt-public"
   }
 }
 
 resource "aws_route" "igw_route" {
-  route_table_id         = aws_route_table.public_route_table.id
+  count		     = var.create_vpc ? 1 : 0
+  route_table_id     = aws_route_table.public_route_table[0].id
   destination_cidr_block = "0.0.0.0/0"
-  gateway_id             = aws_internet_gateway.igw.id
+  gateway_id         = aws_internet_gateway.igw[0].id
 }
 
 resource "aws_route_table_association" "public_rt_association" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
-  route_table_id = aws_route_table.public_route_table.id
+  route_table_id = aws_route_table.public_route_table[0].id
   subnet_id      = aws_subnet.public_subnets[count.index].id
 }
 
-# NAT Gateway
-resource "aws_eip" "eip" {}
+# NAT Gateway (Requires EIP and relies on first public subnet)
+resource "aws_eip" "eip" {
+  count = var.create_vpc ? 1 : 0
+  # FIX: Replaced deprecated 'vpc = true' with 'domain = "vpc"'
+  domain = "vpc"
+  # ADDED: Tagging for project name
+  tags = {
+    Name = "${var.project_name}-eip"
+  }
+}
 
 resource "aws_nat_gateway" "natgw" {
-  allocation_id = aws_eip.eip.allocation_id
+  count         = var.create_vpc ? 1 : 0
+  allocation_id = aws_eip.eip[0].allocation_id
   subnet_id     = aws_subnet.public_subnets[0].id
   depends_on    = [aws_internet_gateway.igw]
+  tags = {
+    Name = "${var.project_name}-natgw"
+  }
 }
 
 resource "aws_route_table" "private_route_table" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
-  vpc_id = aws_vpc.default.id
+  vpc_id = aws_vpc.default[0].id
   tags = {
-    Name = "rt-private"
+    Name = "${var.project_name}-rt-private-${count.index}"
   }
 }
 
 resource "aws_route" "private_nat_route" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
-  route_table_id         = aws_route_table.private_route_table[count.index].id
+  route_table_id     = aws_route_table.private_route_table[count.index].id
   destination_cidr_block = "0.0.0.0/0"
-  nat_gateway_id         = aws_nat_gateway.natgw.id
+  nat_gateway_id     = aws_nat_gateway.natgw[0].id
 }
 
 resource "aws_route_table_association" "private_rt_association_webui" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
   route_table_id = aws_route_table.private_route_table[count.index].id
   subnet_id      = aws_subnet.webui_private_subnets[count.index].id
 }
 
 resource "aws_route_table_association" "private_rt_association_module" {
-  count = length(local.availability_zones)
+  count = var.create_vpc ? length(local.availability_zones) : 0
 
   route_table_id = aws_route_table.private_route_table[count.index].id
   subnet_id      = aws_subnet.module_private_subnets[count.index].id
 }
 
-# VPC Endpoints
+# ----------------------------------------------------------------------
+# NULL RESOURCE: Forces Dependency Resolution
+# ----------------------------------------------------------------------
+# This resource exists only when the VPC is created. It forces the ALB 
+# (which depends on it) to wait for the public route table association to finish.
+resource "null_resource" "public_route_ready" {
+  count = var.create_vpc ? 1 : 0
+  
+  # This dependency forces the null_resource to wait for all public subnets 
+  # to be correctly associated with the IGW route table.
+  depends_on = [
+    aws_route_table_association.public_rt_association
+  ]
+}
+
+# VPC Endpoints (Policy Documents are data sources and do not need counting)
 data "aws_iam_policy_document" "secretsmanager_endpoint_policy" {
   statement {
     effect = "Allow"
@@ -150,7 +201,6 @@ data "aws_iam_policy_document" "logs_endpoint_policy" {
     resources = ["*"]
   }
 }
-
 data "aws_iam_policy_document" "kms_endpoint_policy" {
   statement {
     effect = "Allow"
@@ -170,13 +220,15 @@ data "aws_iam_policy_document" "kms_endpoint_policy" {
   }
 }
 
+# VPC Endpoints Module
 module "vpc_interface_endpoints" {
+  count = var.create_vpc ? 1 : 0
   source = "./modules/vpc_endpoints_interface"
 
   region = var.region
 
   vpc = {
-    id         = aws_vpc.default.id
+    id         = aws_vpc.default[0].id
     cidr       = local.vpc_cidr
     subnet_ids = aws_subnet.module_private_subnets[*].id
   }
@@ -195,8 +247,8 @@ module "vpc_interface_endpoints" {
       name = "elasticfilesystem-fips"
     },
     {
-      name   = "secretsmanager"
-      policy = data.aws_iam_policy_document.secretsmanager_endpoint_policy.json
+      name    = "secretsmanager"
+      policy  = data.aws_iam_policy_document.secretsmanager_endpoint_policy.json
     },
     {
       name = "ecr.api"
@@ -205,12 +257,12 @@ module "vpc_interface_endpoints" {
       name = "ecr.dkr"
     },
     {
-      name   = "logs"
-      policy = data.aws_iam_policy_document.logs_endpoint_policy.json
+      name    = "logs"
+      policy  = data.aws_iam_policy_document.logs_endpoint_policy.json
     },
     {
-      name   = "kms"
-      policy = data.aws_iam_policy_document.kms_endpoint_policy.json
+      name    = "kms"
+      policy  = data.aws_iam_policy_document.kms_endpoint_policy.json
     }
   ]
 }

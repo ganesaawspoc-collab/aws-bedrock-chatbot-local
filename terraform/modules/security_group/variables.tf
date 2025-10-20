@@ -1,7 +1,6 @@
 variable "name" {
   description = "Name of the security group"
   type        = string
-  default     = null
 }
 
 variable "vpc_id" {
@@ -10,36 +9,56 @@ variable "vpc_id" {
 }
 
 variable "cidr_ingresses" {
-  description = "List of ingress rules to allow from CIDR blocks"
-  type = list(object({
-    cidr_blocks = list(string)
+  description = "Map of CIDR-based ingress rules"
+  type = map(object({
     port        = number
     protocol    = string
+    cidr_blocks = list(string)
   }))
-  default = []
+  default = {}
 }
 
-variable "security_group_ingresses" {
-  description = "List of ingress rules to allow from other security groups"
-  type = list(object({
-    security_groups = list(string)
-    port            = number
-    protocol        = string
+variable "sg_ingresses" {
+  description = "Map of security group-based ingress rules (non-self)"
+  type = map(object({
+    port               = number
+    protocol           = string
+    security_group_id  = string
   }))
-  default = []
+  default = {}
+}
+
+variable "self_ingresses" {
+  description = "Map of self-referencing ingress rules"
+  type = map(object({
+    port     = number
+    protocol = string
+  }))
+  default = {}
 }
 
 variable "cidr_egresses" {
-  description = "List of egress rules to allow to CIDR blocks"
-  type = list(object({
-    cidr_blocks = list(string)
+  description = "Map of egress rules to allow to CIDR blocks"
+  type = map(object({
     port        = number
     protocol    = string
+    cidr_blocks = list(string)
   }))
+  default = {
+    "all-traffic" = {
+      cidr_blocks = ["0.0.0.0/0"]
+      port        = 0
+      protocol    = "-1"
+    }
+  }
+}
 
-  default = [{
-    cidr_blocks = ["0.0.0.0/0"]
-    port        = 0
-    protocol    = "-1"
-  }]
+variable "sg_egresses" {
+  description = "Map of security-group-based egress rules"
+  type = map(object({
+    port              = number
+    protocol          = string
+    security_group_id = string
+  }))
+  default     = {}
 }
